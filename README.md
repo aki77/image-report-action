@@ -1,6 +1,6 @@
 # image-report-action
 
-A GitHub Action that recursively collects images under a given directory, generates a **single HTML report with base64-embedded images**, uploads it as an Artifact, and comments on the PR.
+A GitHub Action that recursively collects images under a given directory, generates a **single HTML report with base64-embedded images**, uploads it as an Artifact, and posts it to the PR as a comment and/or a PR artifact.
 
 Review CI screenshots **right in the browser — no download, no unzip**.
 
@@ -61,7 +61,30 @@ When you push again to the same PR, the comment is **updated rather than duplica
 
 A composite action cannot declare its own `permissions:`. To comment on a PR, **the calling workflow must grant `pull-requests: write`**.
 
-If you don't need the comment, set `comment: 'false'`. In that case `pull-requests: write` is unnecessary.
+`pull-requests: write` is needed for the PR comment (`destination: comment`, the default) and for the PR artifact (`pr-artifact`, `both`). With `destination: none` it is unnecessary.
+
+> **Migrating from `comment`:** the `comment` input has been removed (breaking change). Replace `comment: 'false'` with `destination: none`. `comment: 'true'` is the default behavior, so just delete it. A leftover `comment` input only produces an "Unexpected input" warning and is otherwise ignored, which means the PR comment would still be posted.
+
+### PR artifacts
+
+With `destination: pr-artifact` (or `both`), the report is also published as a Pull Request Artifact attached to the PR itself. [This GitHub feature](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request) is a **public preview**, so it may change and may not be available everywhere. During the preview, each viewer may need to turn it on under **Feature preview → Pull Request Artifacts** in their GitHub account.
+
+```yaml
+      - name: Image report
+        if: always()
+        uses: aki77/image-report-action@v1
+        with:
+          path: tmp/screenshots
+          destination: both # comment + PR artifact
+```
+
+- The report is published as an `embedded_html` artifact **named after `report-name`**. Publishing the same name again (for example on the next push) **updates it as a new version** instead of adding another one. It is tied to the PR head commit
+- The URL is exposed as the `pr-artifact-url` output (empty unless publishing succeeded)
+- GitHub's preview of the artifact runs **without JavaScript**. The lightbox still works through plain links (CSS `:target`): enlarge, previous/next and close are all clickable. The ←/→/Esc keyboard shortcuts only work where JavaScript runs, such as the Actions Artifact URL
+- Report bodies of at least 15 MB were accepted in testing
+- **Failures never fail the job.** If publishing fails, the action emits a warning with the status and message, and the Actions Artifact is still uploaded. Typical causes: the preview is not available for the repository, the workflow lacks `pull-requests: write`, the token is read-only (PR from a fork), or `report-name` breaks the name rules
+- Name rules: `report-name` must start and end with a letter or number, and may contain only letters, numbers, spaces, `.`, `-` and `_`. The default `image-report.html` is fine. Anything else produces a warning, not an artifact
+- With a PAT as `github-token`, the artifact belongs to that user rather than to the bot
 
 ### Using `if: always()`
 
@@ -79,8 +102,8 @@ A failing test is exactly when you want to see the screenshots, so adding `if: a
 | `compress-width` | | `900` | Maximum width when compressing (px). Smaller images are **not upscaled** |
 | `compress-quality` | | `82` | cwebp quality (1-100) |
 | `retention-days` | | (empty) | Artifact retention in days. Empty means the repository default |
-| `comment` | | `true` | Comment on the PR for `pull_request` events |
-| `github-token` | | `${{ github.token }}` | Token used for the PR comment (see the caveat below) |
+| `destination` | | `comment` | Where to post the report on `pull_request` events: `comment`, `pr-artifact`, `both` or `none`. The Actions Artifact is always uploaded. Any other value is an error (see [PR artifacts](#pr-artifacts)) |
+| `github-token` | | `${{ github.token }}` | Token used for the PR comment and the PR artifact (see the caveats below) |
 
 ## outputs
 
@@ -89,6 +112,7 @@ A failing test is exactly when you want to see the screenshots, so adding `if: a
 | `report-path` | Absolute path to the generated HTML report. Empty string when there are no images |
 | `image-count` | Number of images included in the report |
 | `artifact-url` | URL of the uploaded Artifact. Empty string when there are no images |
+| `pr-artifact-url` | URL of the PR artifact. Empty string unless it was published successfully (`destination` of `pr-artifact` or `both`, on a `pull_request` event) |
 
 ## What's in the report
 
@@ -96,7 +120,7 @@ A failing test is exactly when you want to see the screenshots, so adding `if: a
 - Section headings are the raw path relative to the root (`(root)` for images directly under it)
 - Sections and files are sorted in natural order (`2_foo` < `10_foo`, non-ASCII names included)
 - A table of contents at the top (section name + image count)
-- A thumbnail grid, plus a lightbox that shows the full-size image on click (close with Esc or by clicking the backdrop; move to the previous/next image with the ←/→ keys or the on-screen buttons — navigation spans sections and stops at the first/last image)
+- A thumbnail grid, plus a lightbox: click an image to enlarge it, and close with the ✕ button, by clicking the backdrop, or with Esc. Previous/next buttons move between images, and so do the ←/→ keys when JavaScript is available. Navigation spans sections and stops at the first/last image
 - All CSS and JS is inlined — **a single, self-contained file**
 
 Supported extensions are `png` `jpg` `jpeg` `gif` `webp` `avif` `svg` `bmp`. Dotfiles, dot-directories, and symlinks are skipped.
@@ -142,7 +166,7 @@ jobs:
           report-name: report-${{ matrix.browser }}.html
 ```
 
-`report-name` is also part of the comment marker, so matrix jobs **never clobber each other's comments** — each browser gets its own.
+`report-name` is also part of the comment marker and names the PR artifact, so matrix jobs **never clobber each other's comments** — each browser gets its own.
 
 Note that `report-name` cannot contain characters forbidden in Artifact names (`" : < > | * ? \ /` and newlines). Passing one is an error.
 
@@ -152,7 +176,7 @@ The lookup for an existing comment matches comments that contain the marker **an
 
 ### PRs from forks
 
-For PRs from forks the token is read-only, so posting a comment returns 403. In that case the action **downgrades it to a warning and the job succeeds**. The report itself has already been uploaded as an Artifact, so it's reachable from the Actions run page.
+For PRs from forks the token is read-only, so posting a comment returns 403, and publishing a PR artifact fails as well. In both cases the action **downgrades it to a warning and the job succeeds**. The report itself has already been uploaded as an Artifact, so it's reachable from the Actions run page.
 
 ### `pull_request_target` is not recommended
 
@@ -166,7 +190,7 @@ For PRs from forks the token is read-only, so posting a comment returns 403. In 
 
 ### Events other than pull requests
 
-For `push` and other events, the report is still generated and uploaded, but **the comment is skipped with a notice**.
+For `push` and other events, the report is still generated and uploaded, but **the PR comment and the PR artifact are skipped with a notice** (`pr-artifact-url` stays empty).
 
 ## Development
 

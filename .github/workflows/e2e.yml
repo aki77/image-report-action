@@ -28,18 +28,23 @@ jobs:
           path: test/fixtures/images
           title: E2E fixture report
           report-name: e2e-report.html
+          destination: both
 
       - name: Verify outputs
         env:
           REPORT_PATH: ${{ steps.report.outputs.report-path }}
           IMAGE_COUNT: ${{ steps.report.outputs.image-count }}
           ARTIFACT_URL: ${{ steps.report.outputs.artifact-url }}
+          PR_ARTIFACT_URL: ${{ steps.report.outputs.pr-artifact-url }}
         run: |
           set -euo pipefail
 
           echo "report-path: ${REPORT_PATH}"
           echo "image-count: ${IMAGE_COUNT}"
           echo "artifact-url: ${ARTIFACT_URL}"
+          # Informational only: it is empty on push events and when the PR artifact
+          # preview is unavailable (that is a warning, not a failure).
+          echo "pr-artifact-url: ${PR_ARTIFACT_URL}"
 
           # The fixture has 7 images across 5 sections (. landscape mixed portrait 深い/階層/日本語ディレクトリ名)
           test "${IMAGE_COUNT}" = '7'
@@ -82,7 +87,7 @@ jobs:
           # There are no images, so cwebp is not needed. Leaving the default true
           # would waste a 12MB / 1.8s binary download.
           compress: 'false'
-          comment: 'false'
+          destination: none
 
       - name: Verify outputs for the no-images case
         env:
@@ -104,7 +109,7 @@ jobs:
           path: test/fixtures/images
           report-name: e2e-report-raw.html
           compress: 'false'
-          comment: 'false'
+          destination: none
 
       - name: Verify outputs for the no-compression case
         env:
@@ -130,7 +135,7 @@ jobs:
           path: test/fixtures/does-not-exist
           report-name: e2e-report-missing.html
           compress: 'false'
-          comment: 'false'
+          destination: none
 
       - name: Verify outputs for the missing directory case
         env:
