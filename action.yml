@@ -1,5 +1,5 @@
 name: 'Image Report'
-description: 'Collects images under a directory into a single HTML report with base64-embedded images, uploads it as an Artifact, and comments on the PR.'
+description: 'Collects images under a directory into a single HTML report with base64-embedded images, uploads it as an Artifact, and posts it to the PR as a comment and/or a PR artifact.'
 author: 'aki77'
 
 branding:
@@ -40,12 +40,17 @@ inputs:
     description: 'Artifact retention in days. When empty, the repository setting is used.'
     required: false
     default: ''
-  comment:
-    description: 'Comment a link to the report on the PR for pull_request events.'
+  destination:
+    description: >-
+      Where to post the report on pull_request events: comment (a PR comment linking to the
+      Artifact), pr-artifact (a PR artifact, public preview), both, or none.
+      The report is always uploaded as an Actions Artifact regardless of this value.
     required: false
-    default: 'true'
+    default: 'comment'
   github-token:
-    description: 'Token used for the PR comment. The caller needs pull-requests: write in its permissions.'
+    description: >-
+      Token used for the PR comment and the PR artifact. The caller needs
+      pull-requests: write in its permissions when destination is not none.
     required: false
     default: ${{ github.token }}
 
@@ -59,10 +64,36 @@ outputs:
   artifact-url:
     description: 'URL of the uploaded Artifact. Empty when no images were found.'
     value: ${{ steps.upload.outputs.artifact-url }}
+  pr-artifact-url:
+    description: 'URL of the PR artifact. Empty unless it was published successfully (destination pr-artifact or both, on a pull_request event).'
+    value: ${{ steps.pr-artifact.outputs.url }}
 
 runs:
   using: 'composite'
   steps:
+    # -------------------------------------------------------------------------
+    # 0. Validate destination
+    #
+    # A composite action does not validate its inputs, so reject unknown values
+    # up front. Otherwise a typo would silently skip every post. Only destination
+    # is validated here (a leftover comment: input from before it was replaced
+    # just triggers Actions' "Unexpected input" warning). The value is read
+    # through env: so it is never expanded into the shell body.
+    # -------------------------------------------------------------------------
+    - name: Validate destination
+      shell: bash
+      run: |
+        set -euo pipefail
+        case "$DESTINATION" in
+          comment|pr-artifact|both|none) ;;
+          *)
+            echo "::error::Invalid destination: '${DESTINATION}' (expected: comment, pr-artifact, both or none)"
+            exit 1
+            ;;
+        esac
+      env:
+        DESTINATION: ${{ inputs.destination }}
+
     # -------------------------------------------------------------------------
     # 1. Fetch cwebp
     #
@@ -164,7 +195,7 @@ runs:
         retention-days: ${{ inputs.retention-days }}
 
     # -------------------------------------------------------------------------
-    # 4. PR comment
+    # 4. PR comment (destination: comment / both)
     #
     # Find the existing comment by its marker and update it in place, so comments
     # do not pile up on every push.
@@ -180,7 +211,7 @@ runs:
     - name: Comment on PR
       if: >-
         success() &&
-        inputs.comment == 'true' &&
+        (inputs.destination == 'comment' || inputs.destination == 'both') &&
         steps.generate.outputs.image-count != '0'
       uses: actions/github-script@v9
       env:
@@ -256,3 +287,78 @@ runs:
             }
           }
 
+    # -------------------------------------------------------------------------
+    # 5. PR artifact (destination: pr-artifact / both)
+    #
+    # Pull Request Artifacts are in public preview. The report is published as an
+    # embedded_html artifact named after report-name; publishing the same name
+    # again updates it (200) instead of creating a new one (201).
+    #
+    # This is a separate step from the comment so that a failure in one never
+    # affects the other. Every failure here (preview not available, missing
+    # pull-requests: write, read-only token on fork PRs, name constraints, ...)
+    # is downgraded to a warning so the job still succeeds: the Artifact is
+    # already uploaded, and a preview feature must not turn a job red.
+    #
+    # The API response has no URL, so we build it from the artifact number.
+    # Events other than pull_request are detected at the top of script:, the
+    # same way as in the comment step.
+    # -------------------------------------------------------------------------
+    - name: Publish PR artifact
+      id: pr-artifact
+      if: >-
+        success() &&
+        (inputs.destination == 'pr-artifact' || inputs.destination == 'both') &&
+        steps.generate.outputs.image-count != '0'
+      uses: actions/github-script@v9
+      env:
+        REPORT_PATH: ${{ steps.generate.outputs.report-path }}
+        REPORT_NAME: ${{ inputs.report-name }}
+        # github.sha is the merge commit on pull_request. The artifact is tied to
+        # the PR head commit, so use head.sha.
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          if (context.eventName !== 'pull_request') {
+            core.notice(
+              `Skipped the PR artifact because this is not a pull_request event (event: ${context.eventName}). ` +
+                'The report has already been uploaded as an Artifact.',
+            );
+            return;
+          }
+
+          // Read user input from process.env instead of expanding it into script:
+          const name = process.env.REPORT_NAME;
+          const { owner, repo } = context.repo;
+          const pull_number = context.issue.number;
+
+          try {
+            const body = require('fs').readFileSync(process.env.REPORT_PATH, 'utf8');
+
+            const { status, data } = await github.request(
+              'PUT /repos/{owner}/{repo}/pulls/{pull_number}/artifacts/{name}',
+              {
+                owner,
+                repo,
+                pull_number,
+                name,
+                type: 'embedded_html',
+                body,
+                commit_oid: process.env.HEAD_SHA,
+              },
+            );
+
+            const url = `${context.serverUrl}/${owner}/${repo}/pull/${pull_number}/artifacts/${data.number}`;
+            core.setOutput('url', url);
+            core.info(`${status === 201 ? 'Created' : 'Updated'} the PR artifact: ${url}`);
+          } catch (error) {
+            core.warning(
+              `Could not publish the PR artifact (status: ${error.status ?? 'unknown'}): ${error.message}. ` +
+                'Likely causes: the Pull Request Artifacts preview is not available for this repository, ' +
+                'the workflow lacks pull-requests: write, the token is read-only (PR from a fork), ' +
+                'or report-name violates the name rules (must start and end with a letter or number; ' +
+                'letters, numbers, spaces, ".", "-" and "_" only). ' +
+                'The Artifact is already uploaded, so it can be reached from the Actions run page.',
+            );
+          }

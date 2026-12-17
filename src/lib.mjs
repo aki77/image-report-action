@@ -355,66 +355,51 @@ h2 { font-size: 1.1rem; margin: 32px 0 12px; padding-bottom: 6px; border-bottom:
 figure { margin: 0; }
 .thumb { aspect-ratio: var(--ratio); display: grid; place-items: center; overflow: hidden;
   background: var(--thumb-bg); border: 1px solid var(--line); border-radius: 6px;
-  cursor: zoom-in; padding: 0; width: 100%; }
+  cursor: zoom-in; padding: 0; width: 100%; text-decoration: none; color: inherit; }
 .thumb img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 figcaption { font-size: .8125rem; margin-top: 6px; word-break: break-all; }
 figcaption .path { display: block; color: var(--muted); font-size: .6875rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-dialog { max-width: 96vw; max-height: 96vh; padding: 0; border: 0; border-radius: 6px;
-  background: transparent; overflow: visible; }
-dialog:focus, dialog:focus-visible { outline: none; }
-dialog::backdrop { background: rgba(0, 0, 0, .8); }
-dialog img { display: block; max-width: 96vw; max-height: 88vh; object-fit: contain;
+/* Lightbox: pure HTML/CSS. Clicking a thumbnail navigates to #img-N and the targeted
+   figure becomes a fixed full-screen overlay. No JavaScript is needed. */
+.backdrop, .nav, .close { display: none; }
+figure:target { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, .8);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+figure:target .backdrop { display: block; position: absolute; inset: 0; z-index: 0; cursor: default; }
+figure:target .thumb { position: relative; z-index: 1; display: block; width: auto; aspect-ratio: auto;
+  overflow: visible; background: none; border: 0; border-radius: 0; cursor: default; }
+figure:target .thumb img { max-width: 96vw; max-height: 88vh; object-fit: contain;
   border-radius: 6px; background: var(--thumb-bg); }
-dialog .path { display: block; margin-top: 8px; color: #fff; font-size: .75rem; text-align: center;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
-dialog .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 44px; height: 64px;
-  padding: 0; border: 0; border-radius: 8px; background: rgba(0, 0, 0, .55); color: #fff;
-  font-size: 2rem; line-height: 1; cursor: pointer; }
-dialog .prev { left: 8px; }
-dialog .next { right: 8px; }
-dialog .nav:disabled { opacity: .25; cursor: default; }
+figure:target figcaption { position: relative; z-index: 1; margin-top: 8px; color: #fff; text-align: center; }
+figure:target figcaption .path { color: #fff; font-size: .75rem; }
+figure:target .nav, figure:target .close { display: block; position: fixed; z-index: 2; padding: 0; border: 0;
+  border-radius: 8px; background: rgba(0, 0, 0, .55); color: #fff; text-align: center;
+  text-decoration: none; cursor: pointer; }
+figure:target .nav { top: 50%; transform: translateY(-50%); width: 44px; height: 64px;
+  font-size: 2rem; line-height: 64px; }
+figure:target .prev { left: 8px; }
+figure:target .next { right: 8px; }
+figure:target .nav[aria-disabled="true"] { opacity: .25; cursor: default; }
+figure:target .close { top: 8px; right: 8px; width: 44px; height: 44px; font-size: 1.25rem; line-height: 44px; }
 .empty { color: var(--muted); }
 `.trim();
 
+// Optional enhancement: keyboard shortcuts for the lightbox. The lightbox itself is pure
+// HTML/CSS (:target + in-page links), so everything works without JavaScript (e.g. in the
+// pull request artifact preview, which runs the page with JS disabled).
 // No user-supplied string is ever embedded here (to avoid any escaping issues).
 const SCRIPT = `
-const dlg = document.getElementById('lightbox');
-const dlgImg = dlg.querySelector('img');
-const dlgPath = dlg.querySelector('.path');
-const thumbs = Array.from(document.querySelectorAll('.thumb'));
-const prevBtn = dlg.querySelector('.prev');
-const nextBtn = dlg.querySelector('.next');
-let current = -1;
-function show(i) {
-  if (i < 0 || i >= thumbs.length) return;
-  current = i;
-  const btn = thumbs[i];
-  const img = btn.querySelector('img');
-  dlgImg.src = img.src;
-  dlgImg.alt = img.alt;
-  dlgPath.textContent = btn.dataset.path;
-  prevBtn.disabled = i === 0;
-  nextBtn.disabled = i === thumbs.length - 1;
-}
-document.addEventListener('click', (e) => {
-  const btn = e.target.closest('.thumb');
-  if (!btn) return;
-  show(thumbs.indexOf(btn));
-  if (!dlg.open) dlg.showModal();
-});
-prevBtn.addEventListener('click', () => show(current - 1));
-nextBtn.addEventListener('click', () => show(current + 1));
 document.addEventListener('keydown', (e) => {
-  if (!dlg.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (e.key === 'ArrowLeft') { e.preventDefault(); show(current - 1); }
-  else if (e.key === 'ArrowRight') { e.preventDefault(); show(current + 1); }
+  const fig = document.querySelector('figure:target');
+  if (!fig || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const sel = { ArrowLeft: 'a.nav.prev', ArrowRight: 'a.nav.next', Escape: 'a.close' }[e.key];
+  if (!sel) return;
+  const link = fig.querySelector(sel);
+  if (link) {
+    e.preventDefault();
+    link.click();
+  }
 });
-dlg.addEventListener('close', () => { dlgImg.removeAttribute('src'); });
-// light-dismiss fallback for browsers without closedby support (Safari, etc.)
-if (!('closedBy' in HTMLDialogElement.prototype)) {
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-}
 `.trim();
 
 /**
@@ -474,12 +459,14 @@ ${STYLES}
     yield '<p class="empty">No images found.</p>\n';
   }
 
+  let imageIndex = 0;
   for (const [i, section] of sections.entries()) {
     const label = sectionLabel(section.dir);
     yield `<section>\n<h2 id="sec-${i}">${escapeHtml(label)}` +
       ` <span class="count">(${section.files.length})</span></h2>\n<div class="grid">\n`;
 
     for (const file of section.files) {
+      const n = imageIndex++;
       const mime = file.mime ?? mimeFromExtension(file.relPath) ?? 'application/octet-stream';
       const fileName = posixPath.basename(file.relPath);
       const caption = normalizeCaption(fileName, normalizeCaptions);
@@ -487,12 +474,25 @@ ${STYLES}
       // attribute and the monospace subtitle
       const relAttr = escapeAttr(file.relPath);
       const src = dataUri(mime, readFile(file.absPath));
+      // Navigation spans sections and stops at the first/last image (disabled form).
+      const navControl = (dir, target) => {
+        const [label, glyph] = dir === 'prev' ? ['Previous', '\u2039'] : ['Next', '\u203A'];
+        return target === null
+          ? `<span class="nav ${dir}" aria-disabled="true">${glyph}</span>`
+          : `<a class="nav ${dir}" href="#img-${target}" aria-label="${label} image">${glyph}</a>`;
+      };
+      const prev = navControl('prev', n > 0 ? n - 1 : null);
+      const next = navControl('next', n < imageCount - 1 ? n + 1 : null);
 
-      yield `<figure>
-<button type="button" class="thumb" data-path="${relAttr}" title="${relAttr}">
+      yield `<figure id="img-${n}">
+<a class="thumb" href="#img-${n}" title="${relAttr}">
 <img src="${src}" alt="${escapeAttr(caption)}" loading="lazy" decoding="async">
-</button>
+</a>
 <figcaption title="${relAttr}">${escapeHtml(caption)}<span class="path">${escapeHtml(file.relPath)}</span></figcaption>
+<a class="backdrop" href="#_" aria-hidden="true" tabindex="-1"></a>
+${prev}
+${next}
+<a class="close" href="#_" aria-label="Close">\u2715</a>
 </figure>
 `;
     }
@@ -500,13 +500,7 @@ ${STYLES}
     yield '</div>\n</section>\n';
   }
 
-  yield `<dialog id="lightbox" closedby="any" aria-label="Enlarged view" autofocus>
-<img alt="">
-<span class="path"></span>
-<button type="button" class="nav prev" aria-label="Previous image">‹</button>
-<button type="button" class="nav next" aria-label="Next image">›</button>
-</dialog>
-<script>
+  yield `<script>
 ${SCRIPT}
 </script>
 </body>

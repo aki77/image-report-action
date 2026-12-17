@@ -457,15 +457,51 @@ describe('buildHtml', () => {
     assert.ok(html.includes('decoding="async"'));
   });
 
-  test('includes the lightbox <dialog> with prev/next navigation', () => {
+  test('renders a :target-based lightbox with index-based figure ids and thumb links', () => {
     const html = render({ title: 't', sections: sampleSections });
-    assert.ok(html.includes('<dialog id="lightbox"'));
-    assert.ok(html.includes('showModal()'));
-    assert.ok(html.includes('closedby="any"'));
-    assert.ok(html.includes('ArrowLeft'));
-    assert.ok(html.includes('ArrowRight'));
-    assert.ok(html.includes('class="nav prev"'));
-    assert.ok(html.includes('class="nav next"'));
+    for (let n = 0; n < 4; n++) {
+      assert.ok(html.includes(`<figure id="img-${n}">`), `missing figure img-${n}`);
+      assert.ok(html.includes(`<a class="thumb" href="#img-${n}" title=`), `missing thumb link ${n}`);
+    }
+    assert.ok(!html.includes('<figure id="img-4"'));
+    assert.ok(!html.includes('<button'));
+    assert.ok(!html.includes('<dialog'));
+    assert.ok(!html.includes('showModal'));
+    assert.ok(html.includes('figure:target'));
+  });
+
+  test('lightbox prev/next links span sections and are disabled at both ends', () => {
+    const html = render({ title: 't', sections: sampleSections });
+    const figures = html.match(/<figure id="img-\d+">[\s\S]*?<\/figure>/g);
+    assert.equal(figures.length, 4);
+    // first: disabled prev, next -> img-1
+    assert.ok(figures[0].includes('<span class="nav prev" aria-disabled="true">'));
+    assert.ok(figures[0].includes('<a class="nav next" href="#img-1"'));
+    // middle ones link to both neighbours (across sections)
+    for (const n of [1, 2]) {
+      assert.ok(figures[n].includes(`<a class="nav prev" href="#img-${n - 1}"`));
+      assert.ok(figures[n].includes(`<a class="nav next" href="#img-${n + 1}"`));
+    }
+    // last: prev -> img-2, disabled next
+    assert.ok(figures[3].includes('<a class="nav prev" href="#img-2"'));
+    assert.ok(figures[3].includes('<span class="nav next" aria-disabled="true">'));
+    // every figure can be closed through a non-scrolling fragment
+    for (const f of figures) {
+      assert.ok(f.includes('<a class="close" href="#_"'));
+      assert.ok(f.includes('<a class="backdrop" href="#_" aria-hidden="true" tabindex="-1"></a>'));
+    }
+  });
+
+  test('script only adds optional keyboard shortcuts', () => {
+    const html = render({ title: 't', sections: sampleSections });
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+    assert.ok(script.includes('ArrowLeft'));
+    assert.ok(script.includes('ArrowRight'));
+    assert.ok(script.includes('Escape'));
+  });
+
+  test('keeps v1 scope: no collapsible sections or dark mode', () => {
+    const html = render({ title: 't', sections: sampleSections });
     assert.ok(!html.includes('<details'), 'collapsible sections are out of scope for v1');
     assert.ok(!html.includes('prefers-color-scheme'), 'dark mode is out of scope for v1');
   });
