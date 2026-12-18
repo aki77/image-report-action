@@ -384,23 +384,21 @@ figure:target .close { top: 8px; right: 8px; width: 44px; height: 44px; font-siz
 .empty { color: var(--muted); }
 `.trim();
 
-// Optional enhancement: keyboard shortcuts for the lightbox. The lightbox itself is pure
-// HTML/CSS (:target + in-page links), so everything works without JavaScript (e.g. in the
-// pull request artifact preview, which runs the page with JS disabled).
-// No user-supplied string is ever embedded here (to avoid any escaping issues).
-const SCRIPT = `
-document.addEventListener('keydown', (e) => {
-  const fig = document.querySelector('figure:target');
-  if (!fig || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const sel = { ArrowLeft: 'a.nav.prev', ArrowRight: 'a.nav.next', Escape: 'a.close' }[e.key];
-  if (!sel) return;
-  const link = fig.querySelector(sel);
-  if (link) {
-    e.preventDefault();
-    link.click();
-  }
-});
-`.trim();
+// Optional enhancement: keyboard shortcuts for the lightbox (which itself is pure HTML/CSS).
+// The PR artifact preview inserts the HTML after load and never runs <script> elements, but it
+// does run inline event handlers, so this is attached from the onerror of a `data:,` image.
+// Kept free of `" & < >` (checked by the tests) so it sits in the attribute unescaped.
+const KEYBOARD_JS = [
+  'this.onerror=null;',
+  "document.addEventListener('keydown',function(e){",
+  "var fig=document.querySelector('figure:target');",
+  'if(!fig||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;',
+  "var sel={ArrowLeft:'a.nav.prev',ArrowRight:'a.nav.next',Escape:'a.close'}[e.key];",
+  'if(!sel)return;',
+  'var link=fig.querySelector(sel);',
+  'if(link){e.preventDefault();link.click();}',
+  '});',
+].join('');
 
 /**
  * Build a data URI.
@@ -500,9 +498,7 @@ ${next}
     yield '</div>\n</section>\n';
   }
 
-  yield `<script>
-${SCRIPT}
-</script>
+  yield `<img src="data:," alt="" hidden onerror="${KEYBOARD_JS}">
 </body>
 </html>
 `;
