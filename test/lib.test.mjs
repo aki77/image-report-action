@@ -443,12 +443,11 @@ describe('buildHtml', () => {
     assert.ok(html.includes('(root)'));
   });
 
-  test('inlines the CSS and JS (self-contained single file)', () => {
+  test('inlines the CSS and has no script elements (self-contained single file)', () => {
     const html = render({ title: 't', sections: sampleSections });
     assert.ok(html.includes('<style>'));
-    assert.ok(html.includes('<script>'));
     assert.ok(!/<link\s/.test(html), 'references an external stylesheet');
-    assert.ok(!/<script[^>]+src=/.test(html), 'references an external script');
+    assert.ok(!html.includes('<script'), 'contains a script element');
   });
 
   test('marks images for lazy loading and async decoding', () => {
@@ -492,12 +491,16 @@ describe('buildHtml', () => {
     }
   });
 
-  test('script only adds optional keyboard shortcuts', () => {
+  test('keyboard shortcuts are attached from the onerror handler of one data:, image', () => {
     const html = render({ title: 't', sections: sampleSections });
-    const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-    assert.ok(script.includes('ArrowLeft'));
-    assert.ok(script.includes('ArrowRight'));
-    assert.ok(script.includes('Escape'));
+    const matches = [...html.matchAll(/<img src="data:,"[^>]*? onerror="([^"]*)"/g)];
+    assert.equal(matches.length, 1);
+    const js = matches[0][1];
+    assert.ok(js.startsWith('this.onerror=null;'));
+    assert.ok(js.includes('ArrowLeft'));
+    assert.ok(js.includes('ArrowRight'));
+    assert.ok(js.includes('Escape'));
+    assert.ok(!/["&<>]/.test(js));
   });
 
   test('keeps v1 scope: no collapsible sections or dark mode', () => {

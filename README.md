@@ -80,7 +80,7 @@ With `destination: pr-artifact` (or `both`), the report is also published as a P
 
 - The report is published as an `embedded_html` artifact **named after `report-name`**. Publishing the same name again (for example on the next push) **updates it as a new version** instead of adding another one. It is tied to the PR head commit
 - The URL is exposed as the `pr-artifact-url` output (empty unless publishing succeeded)
-- GitHub's preview of the artifact runs **without JavaScript**. The lightbox still works through plain links (CSS `:target`): enlarge, previous/next and close are all clickable. The ←/→/Esc keyboard shortcuts only work where JavaScript runs, such as the Actions Artifact URL
+- GitHub's preview of the artifact does not run `<script>` elements. The lightbox is plain links (CSS `:target`): enlarge, previous/next and close are all clickable. The ←/→/Esc keyboard shortcuts are attached from an inline event handler, so they work in the preview too; click a thumbnail first so the preview frame has keyboard focus
 - Report bodies of at least 15 MB were accepted in testing
 - **Failures never fail the job.** If publishing fails, the action emits a warning with the status and message, and the Actions Artifact is still uploaded. Typical causes: the preview is not available for the repository, the workflow lacks `pull-requests: write`, the token is read-only (PR from a fork), or `report-name` breaks the name rules
 - Name rules: `report-name` must start and end with a letter or number, and may contain only letters, numbers, spaces, `.`, `-` and `_`. The default `image-report.html` is fine. Anything else produces a warning, not an artifact
@@ -120,7 +120,7 @@ A failing test is exactly when you want to see the screenshots, so adding `if: a
 - Section headings are the raw path relative to the root (`(root)` for images directly under it)
 - Sections and files are sorted in natural order (`2_foo` < `10_foo`, non-ASCII names included)
 - A table of contents at the top (section name + image count)
-- A thumbnail grid, plus a lightbox: click an image to enlarge it, and close with the ✕ button, by clicking the backdrop, or with Esc. Previous/next buttons move between images, and so do the ←/→ keys when JavaScript is available. Navigation spans sections and stops at the first/last image
+- A thumbnail grid, plus a lightbox: click an image to enlarge it, and close with the ✕ button, by clicking the backdrop, or with Esc. Previous/next buttons move between images, and so do the ←/→ keys. Navigation spans sections and stops at the first/last image
 - All CSS and JS is inlined — **a single, self-contained file**
 
 Supported extensions are `png` `jpg` `jpeg` `gif` `webp` `avif` `svg` `bmp`. Dotfiles, dot-directories, and symlinks are skipped.

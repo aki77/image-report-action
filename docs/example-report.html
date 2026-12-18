@@ -161,18 +161,6 @@ figure:target .close { top: 8px; right: 8px; width: 44px; height: 44px; font-siz
 </figure>
 </div>
 </section>
-<script>
-document.addEventListener('keydown', (e) => {
-  const fig = document.querySelector('figure:target');
-  if (!fig || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const sel = { ArrowLeft: 'a.nav.prev', ArrowRight: 'a.nav.next', Escape: 'a.close' }[e.key];
-  if (!sel) return;
-  const link = fig.querySelector(sel);
-  if (link) {
-    e.preventDefault();
-    link.click();
-  }
-});
-</script>
+<img src="data:," alt="" hidden onerror="this.onerror=null;document.addEventListener('keydown',function(e){var fig=document.querySelector('figure:target');if(!fig||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;var sel={ArrowLeft:'a.nav.prev',ArrowRight:'a.nav.next',Escape:'a.close'}[e.key];if(!sel)return;var link=fig.querySelector(sel);if(link){e.preventDefault();link.click();}});">
 </body>
 </html>
